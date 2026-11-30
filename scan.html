@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scanner No. IC</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  *{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0}
+  header{padding:12px 16px;background:#1e293b;font-weight:600}header small{display:block;color:#94a3b8;font-weight:400}
+  main{max-width:640px;margin:auto;padding:14px}
+  .cam{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:12px;overflow:hidden}
+  video{width:100%;height:100%;object-fit:cover}
+  .shade{position:absolute;inset:0;background:rgba(0,0,0,.45);clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 38%,8% 38%,8% 62%,92% 62%,92% 38%,0 38%)}
+  .guide{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid #f59e0b;border-radius:8px;pointer-events:none}
+  .guide.ok{border-color:#22c55e}
+  .guide span{position:absolute;top:-28px;left:0;font-size:12px;background:#f59e0b;color:#000;padding:3px 8px;border-radius:6px;white-space:nowrap}
+  .guide.ok span{background:#22c55e}
+  #focus{position:absolute;top:8px;right:8px;font-size:12px;padding:3px 8px;border-radius:6px;background:#0008}
+  .tools{display:flex;gap:8px;align-items:center;margin:10px 0}.tools input{flex:1}
+  button{padding:11px 12px;border:0;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;background:#334155;color:#e2e8f0}
+  button:disabled{opacity:.4}
+  .card{background:#1e293b;border-radius:12px;padding:12px;margin-top:10px}
+  .muted{color:#94a3b8;font-size:13px}
+  #ic{font:700 26px monospace;letter-spacing:2px;color:#22c55e;text-align:center;margin:4px 0}
+  #dbg{width:100%;background:#fff;border-radius:6px;margin-top:6px;image-rendering:pixelated}
+  #raw{font:13px monospace;color:#fbbf24;word-break:break-all}
+  .hide{display:none}
+  .mode{display:flex;gap:6px;margin-top:10px}.mode button{flex:1}
+  .mode button.act{background:#2563eb;color:#fff;outline:2px solid #93c5fd}
+  #roleTag{display:inline-block;padding:3px 10px;border-radius:6px;background:#2563eb;color:#fff;font-weight:700}
+</style>
+</head>
+<body>
+<header>📷 Scanner No. IC — Key-In PKJ <small id="sesi"></small></header>
+<main>
+  <div class="cam" id="camBox">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="shade"></div>
+    <div class="guide" id="guide"><span id="glabel">Letakkan NOMBOR IC PEMOHON dalam jalur</span></div>
+    <div id="focus">Fokus: —</div>
+  </div>
+  <div class="tools">
+    <span class="muted">Zoom</span><input type="range" id="zoom" disabled>
+    <button id="btnFocus">🎯 Fokus</button>
+    <button id="btnTorch" disabled>🔦</button>
+    <button id="btnSwitch">🔄</button>
+  </div>
+  <div class="tools">
+    <span class="muted">Kamera</span><select id="camSel" style="flex:1;padding:8px;border-radius:8px;background:#0f172a;color:#fff;border:1px solid #334155"></select>
+  </div>
+  <div class="tools hide" id="mfRow">
+    <span class="muted">Fokus manual</span><input type="range" id="mf">
+  </div>
+  <div class="card">
+    <div class="muted">Sedang imbas: <span id="roleTag">PEMOHON</span> <span class="muted">(auto bertukar — tekan untuk pilih manual)</span></div>
+    <div class="mode">
+      <button id="mPemohon" class="act">👤 Pemohon</button>
+      <button id="mPasangan">💑 Pasangan</button>
+      <button id="mSkip">⏭ Tiada Pasangan</button>
+    </div>
+  </div>
+  <button id="btnStart" class="hide" style="width:100%;background:#22c55e;color:#000">▶ Mula Imbas</button>
+  <div class="card"><div id="status" class="muted">Memulakan...</div></div>
+  <div class="card">
+    <div class="muted">No. IC dikesan</div><div id="ic">—</div>
+    <div class="muted" id="sent">—</div>
+  </div>
+  <div class="card">
+    <div class="muted">Apa yang OCR nampak (untuk semakan):</div>
+    <canvas id="dbg"></canvas><div id="raw"></div>
+  </div>
+  <div class="card muted">Tip: jika masih kabur, tukar <b>Kamera</b> di senarai (pilih yang lain dari 'ultra wide'). Jangan terlalu dekat — kamera handphone tak boleh fokus di bawah ±10 cm. Jauhkan sedikit dan guna <b>Zoom</b> supaya nombor memenuhi jalur. Elak silau lampu atas hologram.</div>
+</main>
+
+<script>
+const session = new URLSearchParams(location.search).get('s');
+const $ = id => document.getElementById(id);
+const video=$('video');
+let stream=null, track=null, caps={}, facing='environment', worker=null, scanning=false;
+let votes={}, lastSent='', conn=null, torch=false;
+
+const status = t => $('status').textContent = t;
+const fmt = d => `${d.slice(0,6)}-${d.slice(6,8)}-${d.slice(8)}`;
+
+/* ================= KAMERA & AUTOFOKUS ================= */
+let deviceId=null;
+// Pilih kamera utama belakang (elak ultra-wide / tele yang tiada autofokus)
+async function pickCamera(){
+  const tmp=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}); // perlu izin dulu untuk dapat label
+  tmp.getTracks().forEach(t=>t.stop());
+  const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const sel=$('camSel'); sel.innerHTML='';
+  cams.forEach((c,i)=>{ const o=document.createElement('option'); o.value=c.deviceId; o.textContent=c.label||('Kamera '+(i+1)); sel.appendChild(o); });
+  const back=cams.filter(c=>/back|rear|environment|belakang/i.test(c.label));
+  const bad=/ultra|wide|tele|depth|macro|0\.5|2x|3x/i;
+  const main = back.find(c=>/camera2 0|camera 0/i.test(c.label)) || back.find(c=>!bad.test(c.label)) || back[0] || cams[cams.length-1];
+  const saved=localStorage.getItem('icCam');
+  deviceId = (saved && cams.some(c=>c.deviceId===saved)) ? saved : main?.deviceId;
+  sel.value=deviceId||'';
+}
+$('camSel').onchange=async e=>{ deviceId=e.target.value; try{localStorage.setItem('icCam',deviceId);}catch(_){} await startCam(); };
+
+async function startCam(){
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  const v = deviceId ? {deviceId:{exact:deviceId}} : {facingMode:{ideal:facing}};
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{...v,width:{ideal:1920},height:{ideal:1080}}});
+  video.srcObject=stream; await video.play();
+  track=stream.getVideoTracks()[0];
+  caps=track.getCapabilities?track.getCapabilities():{};
+  const adv={};
+  if(caps.focusMode?.includes('continuous')) adv.focusMode='continuous';
+  if(caps.exposureMode?.includes('continuous')) adv.exposureMode='continuous';
+  try{ if(Object.keys(adv).length) await track.applyConstraints({advanced:[adv]}); }catch(e){}
+  if(caps.zoom){
+    const z=$('zoom'); z.min=caps.zoom.min; z.max=caps.zoom.max; z.step=caps.zoom.step||.1;
+    z.value=Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.5)); z.disabled=false; setZoom();
+  }
+  // Slider fokus manual jika disokong
+  if(caps.focusDistance && caps.focusMode?.includes('manual')){
+    const f=$('mf'); f.min=caps.focusDistance.min; f.max=caps.focusDistance.max; f.step=caps.focusDistance.step||.01;
+    f.value=track.getSettings().focusDistance ?? caps.focusDistance.min; $('mfRow').classList.remove('hide');
+  } else $('mfRow').classList.add('hide');
+  $('btnTorch').disabled=!caps.torch;
+  $('focus').textContent = caps.focusMode ? 'Fokus: '+caps.focusMode.join('/') : 'Fokus: tiada kawalan (auto oleh telefon)';
+}
+$('mf').oninput=e=>track?.applyConstraints({advanced:[{focusMode:'manual',focusDistance:+e.target.value}]}).catch(()=>{});
+function setZoom(){ track?.applyConstraints({advanced:[{zoom:+$('zoom').value}]}).catch(()=>{}); }
+$('zoom').oninput=setZoom;
+
+// Paksa fokus semula: single-shot pada tengah jalur, kemudian kembali continuous
+async function refocus(){
+  if(!track) return;
+  const a={};
+  if(caps.focusMode?.includes('single-shot')) a.focusMode='single-shot';
+  else if(caps.focusMode?.includes('manual') && caps.focusDistance){ a.focusMode='manual'; a.focusDistance=caps.focusDistance.min; }
+  a.pointsOfInterest=[{x:.5,y:.5}];
+  try{ await track.applyConstraints({advanced:[a]}); }catch(e){}
+  setTimeout(()=>{ if(caps.focusMode?.includes('continuous')) track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); },700);
+}
+$('btnFocus').onclick=refocus; video.onclick=refocus;
+$('btnTorch').onclick=()=>{ torch=!torch; track.applyConstraints({advanced:[{torch}]}).catch(()=>{}); };
+$('btnSwitch').onclick=async()=>{ const o=[...$('camSel').options]; if(!o.length) return; const i=(o.findIndex(x=>x.value===deviceId)+1)%o.length; $('camSel').value=o[i].value; $('camSel').onchange({target:$('camSel')}); };
+
+/* ================= PRA-PROSES IMEJ ================= */
+// Ambil kawasan jalur (padan object-fit:cover)
+function cropStrip(){
+  const vw=video.videoWidth, vh=video.videoHeight, ew=video.clientWidth, eh=video.clientHeight;
+  const s=Math.max(ew/vw,eh/vh), ox=(vw*s-ew)/2, oy=(vh*s-eh)/2;
+  return {sx:(ew*.08+ox)/s, sy:(eh*.38+oy)/s, sw:(ew*.84)/s, sh:(eh*.24)/s};
+}
+// Ukur ketajaman (variance Laplacian) — langkau frame kabur
+function sharpness(g,w,h){
+  let sum=0,sq=0,n=0;
+  for(let y=1;y<h-1;y+=2) for(let x=1;x<w-1;x+=2){
+    const i=y*w+x, l=4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w]; sum+=l; sq+=l*l; n++; }
+  const m=sum/n; return sq/n-m*m;
+}
+// Hasilkan 2 versi: (A) kontras sahaja, (B) adaptive threshold — hologram ditapis
+function variants(){
+  const {sx,sy,sw,sh}=cropStrip();
+  const H=140, W=Math.round(sw*H/sh), P=24;
+  const c=document.createElement('canvas'); c.width=W; c.height=H;
+  const x=c.getContext('2d',{willReadFrequently:true}); x.imageSmoothingQuality='high';
+  x.drawImage(video,sx,sy,sw,sh,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data, g=new Float32Array(W*H);
+  let mn=255,mx=0;
+  for(let i=0,j=0;j<g.length;i+=4,j++){ // guna min(R,G,B): hologram berwarna jadi cerah, dakwat hitam kekal gelap
+    g[j]=Math.min(d[i],d[i+1],d[i+2]); if(g[j]<mn)mn=g[j]; if(g[j]>mx)mx=g[j]; }
+  const sharp=sharpness(g,W,H);
+  const rng=Math.max(1,mx-mn);
+  // integral image untuk adaptive threshold
+  const ii=new Float64Array((W+1)*(H+1));
+  for(let y=0;y<H;y++){ let row=0; for(let xx=0;xx<W;xx++){ row+=g[y*W+xx]; ii[(y+1)*(W+1)+xx+1]=ii[y*(W+1)+xx+1]+row; } }
+  const r=Math.round(H/4);
+  const mk=fn=>{ const o=document.createElement('canvas'); o.width=W+P*2; o.height=H+P*2;
+    const ox=o.getContext('2d'); ox.fillStyle='#fff'; ox.fillRect(0,0,o.width,o.height);
+    const im=ox.createImageData(W,H);
+    for(let y=0;y<H;y++) for(let xx=0;xx<W;xx++){ const v=fn(xx,y,g[y*W+xx]), k=(y*W+xx)*4; im.data[k]=im.data[k+1]=im.data[k+2]=v; im.data[k+3]=255; }
+    ox.putImageData(im,P,P); return o; };
+  const A=mk((xx,y,v)=>Math.max(0,Math.min(255,((v-mn)/rng)*255*1.3-40)));
+  const B=mk((xx,y,v)=>{
+    const x1=Math.max(0,xx-r),x2=Math.min(W-1,xx+r),y1=Math.max(0,y-r),y2=Math.min(H-1,y+r);
+    const cnt=(x2-x1+1)*(y2-y1+1), s=ii[(y2+1)*(W+1)+x2+1]-ii[y1*(W+1)+x2+1]-ii[(y2+1)*(W+1)+x1]+ii[y1*(W+1)+x1];
+    return v < (s/cnt)*0.82 ? 0 : 255; });
+  return {A,B,sharp};
+}
+
+/* ================= OCR ================= */
+async function getWorker(){
+  if(worker) return worker;
+  status('Memuatkan enjin OCR (kali pertama ±5 saat)...');
+  worker=await Tesseract.createWorker('eng');
+  await worker.setParameters({tessedit_char_whitelist:'0123456789-', tessedit_pageseg_mode:'6'}); // 6 = blok teks
+  return worker;
+}
+const validIC = ic => { const mm=+ic.slice(2,4), dd=+ic.slice(4,6); return mm>=1&&mm<=12&&dd>=1&&dd<=31&&ic.slice(6,8)!=='00'; };
+function extract(text){
+  const out=[];
+  for(const line of text.split('\n')){
+    const t=line.replace(/[^\d-]/g,'');
+    let m=t.match(/(\d{6})-+(\d{2})-+(\d{4})/);            // dengan sengkang
+    if(!m){ const d=t.replace(/-/g,''); if(d.length>=12){ for(let i=0;i+12<=d.length;i++){ const c=d.substr(i,12); if(validIC(c)){ out.push(c); break; } } } continue; }
+    const ic=m[1]+m[2]+m[3]; if(validIC(ic)) out.push(ic);
+  }
+  return out;
+}
+
+let frame=0, dbgCtx=$('dbg').getContext('2d');
+async function loop(){
+  if(!scanning) return;
+  if(video.videoWidth){
+    const {A,B,sharp}=variants(); frame++;
+    if(sharp<25){ status('📷 Imej kabur — tahan stabil / jauhkan sedikit & guna zoom'); if(frame%8===0) refocus(); return setTimeout(loop,120); }
+    const img = frame%2 ? B : A;                       // selang-seli 2 versi
+    $('dbg').width=img.width; $('dbg').height=img.height; dbgCtx.drawImage(img,0,0);
+    try{
+      const {data}=await (await getWorker()).recognize(img);
+      $('raw').textContent=data.text.replace(/\n/g,' ⏎ ').trim()||'(tiada)';
+      const ics=extract(data.text);
+      if(ics.length){
+        const ic=ics[0]; votes[ic]=(votes[ic]||0)+1;
+        $('guide').classList.add('ok'); status(`Dikesan ${fmt(ic)} — mengesahkan...`);
+        if(votes[ic]>=2){ scanning=false; return done(ic); }
+      }else{ $('guide').classList.remove('ok'); status('🔍 Mengimbas... nombor IC mesti dalam jalur'); }
+    }catch(e){ status('Ralat OCR: '+e.message); }
+  }
+  setTimeout(loop,80);
+}
+
+/* ================= MOD PEMOHON / PASANGAN ================= */
+let mode='pemohon', sentRole={pemohon:'',pasangan:''};
+function setMode(m){
+  mode=m; votes={};
+  $('mPemohon').classList.toggle('act',m==='pemohon'); $('mPasangan').classList.toggle('act',m==='pasangan');
+  $('roleTag').textContent=m.toUpperCase(); $('roleTag').style.background=m==='pemohon'?'#2563eb':'#db2777';
+  $('glabel').textContent='Letakkan NOMBOR IC '+m.toUpperCase()+' dalam jalur';
+  if(m==='pemohon') sentRole={pemohon:'',pasangan:''};
+}
+$('mPemohon').onclick=()=>{ setMode('pemohon'); send({mode:'pemohon'}); };
+$('mPasangan').onclick=()=>setMode('pasangan');
+$('mSkip').onclick=()=>{ send({skip:true}); status('⏭ Tiada pasangan. Sedia untuk pemohon seterusnya.'); setMode('pemohon'); };
+
+/* ================= HANTAR KE PC (auto sambung semula) ================= */
+let peer=null;
+function send(o){ if(conn?.open){ conn.send(o); return true; } return false; }
+function connectPC(){
+  if(!peer || peer.destroyed){ peer=new Peer(); peer.on('error',e=>{ $('sesi').textContent='❌ '+e.type+' — cuba semula...'; setTimeout(connectPC,3000); }); }
+  const go=()=>{
+    conn=peer.connect(session,{reliable:true});
+    conn.on('open',()=>{ $('sesi').textContent='🟢 Disambung ke PC'; });
+    conn.on('close',()=>{ $('sesi').textContent='🟡 Terputus — menyambung semula...'; setTimeout(connectPC,2000); });
+    conn.on('data',d=>{
+      if(d.ack) $('sent').textContent='✅ '+d.role.toUpperCase()+' '+fmt(d.ack)+' diterima PC '+new Date().toLocaleTimeString();
+      if(d.mode) setMode(d.mode);          // PC minta tukar mod (cth: selepas Simpan)
+    });
+  };
+  if(peer.open) go(); else peer.once('open',go);
+}
+// Sambung semula bila skrin dibuka kembali
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ if(!conn?.open) connectPC(); keepAwake(); } });
+// Elak skrin tidur semasa sesi
+async function keepAwake(){ try{ await navigator.wakeLock?.request('screen'); }catch(e){} }
+
+function done(ic){
+  $('ic').textContent=fmt(ic);
+  if(Object.values(sentRole).includes(ic)){ status('IC ini sudah dihantar. Letak IC lain.'); return setTimeout(resume,1200); }
+  if(!send({ic,role:mode})){ status('❌ Tiada sambungan ke PC — menyambung semula...'); connectPC(); return setTimeout(resume,1500); }
+  sentRole[mode]=ic; navigator.vibrate?.(120);
+  if(mode==='pemohon'){ status('✅ Pemohon '+fmt(ic)+' dihantar. Sekarang imbas IC PASANGAN (atau tekan Tiada Pasangan).'); setMode('pasangan'); }
+  else { status('✅ Pasangan '+fmt(ic)+' dihantar. Sedia untuk pemohon seterusnya.'); setMode('pemohon'); }
+  setTimeout(resume,1800);
+}
+function resume(){ votes={}; $('guide').classList.remove('ok'); scanning=true; loop(); }
+
+async function start(){
+  try{ if(!deviceId) await pickCamera(); await startCam(); }catch(e){ $('btnStart').classList.remove('hide'); return status('Gagal buka kamera: '+e.message+' — tekan Mula Imbas'); }
+  $('btnStart').classList.add('hide');
+  await getWorker(); setTimeout(refocus,600);
+  resume();
+}
+$('btnStart').onclick=start;
+
+if(!session) status('⚠️ Imbas QR dari sistem key in dahulu.');
+else { $('sesi').textContent='Menyambung ke PC...'; connectPC(); keepAwake(); start(); }
+</script>
+</body>
+</html>
