@@ -498,6 +498,7 @@ body.th-bsr { background: var(--stripes), var(--g-bsr); background-attachment: f
         <div class="field">
           <label class="fl">Tarikh Berkahwin <span class="req" id="kahwinReq" style="display:none">*</span></label>
           <input type="date" id="fTkhKahwin">
+          <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-top:6px;cursor:pointer;color:var(--text2)"><input type="checkbox" id="fNoTkhKahwin" onchange="tiadaChange('fTkhKahwin',this)" style="width:16px;height:16px"> Tiada tarikh berkahwin</label>
         </div>
         <div></div>
       </div>
@@ -1103,6 +1104,7 @@ function psngAsingChange(noFocus){
 function statusKahwinChange(){
   var k = v('fStatusKahwin') === 'BERKAHWIN';
   document.getElementById('psngBox').style.display = k ? 'block' : 'none';
+  if (!k) tiadaSet('fNoTkhKahwin','fTkhKahwin',false);
   if (!k) ['fTkhKahwin','fNamaPsng','fIcPsng','fDunPsng','fDaerahDunS'].forEach(function(id){ document.getElementById(id).value=''; });
   document.getElementById('kahwinReq').style.display = k ? 'inline' : 'none';
 }
@@ -1126,7 +1128,7 @@ function pickJenis(j, el) {
   // Tarikh dokumen ikut jenis: BBR=SPA, BMR=VP/Carian Pindah Milik, BSR=Perjanjian Sewa (dari-hingga)
   document.getElementById('doc1Lbl').textContent = { BBR:'Tarikh SPA', BMR:'Tarikh VP / Carian Pindah Milik', BSR:'Tarikh Mula Perjanjian' }[j];
   var d1 = document.getElementById('fDoc1'), rg = DOC1_RANGE[j];
-  if (rg) { d1.min = rg[0]; d1.max = rg[1]; } else { d1.removeAttribute('min'); d1.removeAttribute('max'); }
+  d1.removeAttribute('min'); d1.removeAttribute('max');   // julat disemak semasa hantar (Tidak Layak boleh di luar julat)
   document.getElementById('kategoriWrap').style.display = isBSR ? '' : 'none';
   if (!isBSR) document.getElementById('fKategori').value = '';
   document.getElementById('doc2Row').style.display = isBSR ? 'grid' : 'none';
@@ -2162,7 +2164,9 @@ function isiRekod(o) {
   document.getElementById('fCatatan').value    = o.catatan || '';
   document.getElementById('fDaerahDunP').value = o.daerahDunP || '';
   document.getElementById('fDaerahDunS').value = o.daerahDunS || '';
-  document.getElementById('fTkhKahwin').value  = o.tkhKahwin ? isoFromDisplay(o.tkhKahwin) : '';
+  var tiadaTk = String(o.tkhKahwin || '').trim().toUpperCase() === 'TIADA';
+  document.getElementById('fTkhKahwin').value  = (o.tkhKahwin && !tiadaTk) ? isoFromDisplay(o.tkhKahwin) : '';
+  tiadaSet('fNoTkhKahwin', 'fTkhKahwin', tiadaTk);
   document.getElementById('fDoc1').value       = o.doc1 ? isoFromDisplay(o.doc1) : '';
   var tiadaD2 = String(o.doc2 || '').trim().toUpperCase() === 'TIADA';
   document.getElementById('fNoDoc2').checked   = tiadaD2;
@@ -3146,7 +3150,7 @@ function getForm() {
     catatan:    v('fCatatan'),
     // Medan tambahan (lajur baru di HUJUNG sheet)
     daerahDunP: v('fDaerahDunP'),
-    tkhKahwin:  fmtDate(v('fTkhKahwin')),
+    tkhKahwin:  document.getElementById('fNoTkhKahwin').checked ? 'TIADA' : fmtDate(v('fTkhKahwin')),
     daerahDunS: v('fDaerahDunS'),
     doc1:       fmtDate(v('fDoc1')),
     doc2:       ST.jenis === 'BSR' ? (document.getElementById('fNoDoc2').checked ? 'TIADA' : fmtDate(v('fDoc2'))) : '',
@@ -3182,10 +3186,8 @@ async function doSubmit(tidakLayak, force) {
     if (!d.ic || icDigits(d.ic) !== 12) { toast('No. KP wajib lengkap 12 digit (untuk dikemas kini kemudian)'); return; }
     if (!d.catatan) { toast('Sila isi Catatan: maklumat / dokumen yang belum lengkap'); document.getElementById('fCatatan').focus(); return; }
   } else if (tidakLayak) {
-    if (!d.nama && !d.ic) { toast('Sila isi sekurang-kurangnya Nama atau No. KP'); return; }
-    if (!d.catatan)       { toast('Sila isi Catatan (sebab tidak layak)'); return; }
-    // Kalau IC diisi, ia mesti lengkap 12 digit
-    if (d.ic && icDigits(d.ic) !== 12) { toast('No. KP tidak lengkap — perlu 12 digit'); return; }
+    // TIDAK LAYAK: semua medan pilihan, hanya Catatan (sebab tidak layak) wajib
+    if (!d.catatan) { toast('Sila isi Catatan (sebab tidak layak)'); document.getElementById('fCatatan').focus(); return; }
   } else {
     if (!d.nama)   { toast('Nama Penerima wajib diisi'); return; }
     if (!d.ic)     { toast('No. Kad Pengenalan wajib diisi'); return; }
@@ -3200,15 +3202,16 @@ async function doSubmit(tidakLayak, force) {
   }
 
   // No. KP Pasangan — kalau diisi, mesti lengkap 12 digit (kedua-dua Layak & Tidak Layak)
-  if (d.icPsng && !psngAsing() && icDigits(d.icPsng) !== 12) { toast('No. KP Pasangan tidak lengkap — perlu 12 digit'); return; }
-  if (d.icPsng && psngAsing() && d.icPsng.length < 5) { toast('No. Pasport pasangan terlalu pendek'); return; }
+  if (!tidakLayak && d.icPsng && !psngAsing() && icDigits(d.icPsng) !== 12) { toast('No. KP Pasangan tidak lengkap — perlu 12 digit'); return; }
+  if (!tidakLayak && d.icPsng && psngAsing() && d.icPsng.length < 5) { toast('No. Pasport pasangan terlalu pendek'); return; }
   // Ada pasangan -> Tarikh Berkahwin wajib (untuk Layak)
-  if (!tidakLayak && (d.namaPsng || d.icPsng) && !d.tkhKahwin) { toast('Sila isi Tarikh Berkahwin (ada maklumat pasangan)'); document.getElementById('fTkhKahwin').focus(); return; }
+  if (!tidakLayak && (d.namaPsng || d.icPsng) && !d.tkhKahwin) { toast('Sila isi Tarikh Berkahwin (atau tick Tiada tarikh berkahwin)'); document.getElementById('fTkhKahwin').focus(); return; }
   // Julat tarikh SPA (BBR) / VP (BMR)
   var rg = DOC1_RANGE[ST.jenis], d1v = v('fDoc1');
-  if (rg && d1v && (d1v < rg[0] || d1v > rg[1])) { toast((ST.jenis === 'BBR' ? 'Tarikh SPA mesti antara 2022 - 2026' : 'Tarikh VP mesti antara 2025 - 2026')); document.getElementById('fDoc1').focus(); return; }
+  // Julat hanya untuk LAYAK & TIDAK LENGKAP. TIDAK LAYAK boleh di luar julat (itulah sebab tidak layak).
+  if ((!tidakLayak || tlk) && rg && d1v && (d1v < rg[0] || d1v > rg[1])) { toast((ST.jenis === 'BBR' ? 'Tarikh SPA mesti antara 2022 - 2026' : 'Tarikh VP mesti antara 2025 - 2026')); document.getElementById('fDoc1').focus(); return; }
   // BSR: tarikh perjanjian sewa "Hingga" mesti selepas "Dari"
-  if (ST.jenis === 'BSR' && v('fDoc1') && v('fDoc2') && v('fDoc2') < v('fDoc1')) { toast('Tarikh Tamat Perjanjian mesti selepas Tarikh Mula'); return; }
+  if (!(tidakLayak && !tlk) && ST.jenis === 'BSR' && v('fDoc1') && v('fDoc2') && v('fDoc2') < v('fDoc1')) { toast('Tarikh Tamat Perjanjian mesti selepas Tarikh Mula'); return; }
 
   // SEMAKAN DUPLIKAT sebelum hantar: jika EXACT (nama + IC) -> minta pengesahan
   if (!force && (DUP.loaded || XLIDX.n)) {
@@ -3349,7 +3352,7 @@ function resetAll() {
   ['icHint','icPsngHint','dupHintP','dupHintS'].forEach(id => { var h=document.getElementById(id); h.textContent=''; h.className='ic-hint'; });
   document.getElementById('fIc').classList.remove('ic-bad');
   document.getElementById('fIcPsng').classList.remove('ic-bad');
-  tiadaSet('fNoTel','fTel',false); tiadaSet('fNoEmel','fEmel',false);
+  tiadaSet('fNoTel','fTel',false); tiadaSet('fNoEmel','fEmel',false); tiadaSet('fNoTkhKahwin','fTkhKahwin',false);
   if (psngAsing()) { document.getElementById('fPsngAsing').checked = false; psngAsingChange(true); }
   document.getElementById('fTarikh').value = '';   // petugas isi sendiri
   document.getElementById('daerahAuto').textContent = '';
