@@ -1698,11 +1698,13 @@ function lengkap(o){
 
 /* ================= BINA PENAPIS ================= */
 function chipSet(boxId, key, vals){
-  $(boxId).innerHTML = vals.map(function(v){
+  var semua = vals.every(function(v){ return F[key][v]; });
+  $(boxId).innerHTML = '<span class="chip' + (semua ? ' on' : '') + '" data-all="1" style="font-weight:700">Semua</span>' + vals.map(function(v){
     return '<span class="chip' + (F[key][v] ? ' on' : '') + '" data-v="' + esc(v) + '">' + esc(v) + '</span>';
   }).join('');
   Array.prototype.forEach.call($(boxId).children, function(c){
-    c.onclick = function(){ var v = c.getAttribute('data-v'); if (F[key][v]) delete F[key][v]; else F[key][v] = 1; c.classList.toggle('on'); run(); };
+    if (c.getAttribute('data-all')) { c.onclick = function(){ var on = !vals.every(function(v){ return F[key][v]; }); vals.forEach(function(v){ if (on) F[key][v] = 1; else delete F[key][v]; }); chipSet(boxId, key, vals); run(); }; return; }
+    c.onclick = function(){ var v = c.getAttribute('data-v'); if (F[key][v]) delete F[key][v]; else F[key][v] = 1; chipSet(boxId, key, vals); run(); };
   });
 }
 function uniq(k){ var c = {}; ROWS.forEach(function(o){ var v = String(o[k]||'').trim().toUpperCase() || '(KOSONG)'; c[v] = (c[v]||0) + 1; }); return c; }
@@ -1715,6 +1717,9 @@ function bangunPenapis(){
     if (!F.ms[d[0]]) F.ms[d[0]] = {};
     return '<div class="f"><label>' + esc(d[1]) + ' <span style="font-weight:400;color:var(--text3)">(' + ks.length + ')</span></label><div class="ms" data-k="' + d[0] + '">' +
       (ks.length > 6 ? '<input class="q" placeholder="cari..." oninput="ADM.msCari(this)">' : '') +
+      '<div style="display:flex;gap:10px;font-size:11px;padding:2px 0 4px;border-bottom:1px solid var(--border);margin-bottom:4px">' +
+        '<a href="#" style="color:var(--pri);font-weight:700" onclick="ADM.msAll(\'' + d[0] + '\',1);return false">&#9745; Pilih semua</a>' +
+        '<a href="#" style="color:var(--text2)" onclick="ADM.msAll(\'' + d[0] + '\',0);return false">Kosongkan</a></div>' +
       ks.map(function(v){ return '<label><input type="checkbox" value="' + esc(v) + '"' + (F.ms[d[0]][v] ? ' checked' : '') + '> <span class="v">' + esc(v) + '</span><span class="c">' + c[v] + '</span></label>'; }).join('') +
       '</div></div>';
   }).join('');
@@ -1722,6 +1727,17 @@ function bangunPenapis(){
     var k = box.getAttribute('data-k');
     box.addEventListener('change', function(e){ if (e.target.type !== 'checkbox') return; if (e.target.checked) F.ms[k][e.target.value] = 1; else delete F.ms[k][e.target.value]; run(); });
   });
+}
+// Pilih semua / kosongkan: hanya item yang sedang dipapar (ikut kotak cari)
+function msAll(k, on){
+  var box = ROOT.querySelector('#msBox .ms[data-k="' + k + '"]'); if (!box) return;
+  F.ms[k] = F.ms[k] || {};
+  Array.prototype.forEach.call(box.querySelectorAll('label'), function(l){
+    if (l.style.display === 'none') return;
+    var cb = l.querySelector('input[type=checkbox]'); if (!cb) return;
+    cb.checked = !!on; if (on) F.ms[k][cb.value] = 1; else delete F.ms[k][cb.value];
+  });
+  run();
 }
 function msCari(inp){
   var q = inp.value.toUpperCase();
@@ -1796,7 +1812,7 @@ var CH = [['petugas','Mengikut petugas'], ['dunPemohon','Mengikut DUN pemohon'],
 function renderCharts(){
   var html = '<div class="card chart" style="grid-column:1/-1"><h4>Trend key-in harian (30 hari terakhir dalam penapis)<span class="sp"></span></h4><div class="trend" id="trend"></div><div class="trendx" id="trendx"></div></div>';
   html += '<div class="card chart"><h4>Jenis &amp; status</h4>' + bars([['BBR', cnt(function(o){return o._sheet==='BBR';})], ['BMR', cnt(function(o){return o._sheet==='BMR';})], ['BSR', cnt(function(o){return o._sheet==='BSR';})], ['TIDAK LAYAK', cnt(function(o){return o._status==='TIDAK LAYAK';})], ['TIDAK LENGKAP', cnt(function(o){return o._status==='TIDAK LENGKAP';})]], null) + '</div>';
-  CH.forEach(function(c){ var d = kira(c[0]); html += '<div class="card chart"><h4>' + c[1] + '<span class="sp"></span><span style="font-weight:400;text-transform:none">' + d.length + ' nilai</span></h4>' + bars(d.slice(0, 10), c[0]) + '</div>'; });
+  CH.forEach(function(c){ var d = kira(c[0]); html += '<div class="card chart"><h4>' + c[1] + '<span class="sp"></span><span style="font-weight:400;text-transform:none">' + d.length + ' nilai</span></h4><div style="max-height:260px;overflow:auto;padding-right:4px">' + bars(d, c[0]) + '</div></div>'; });
   $('charts').innerHTML = html;
   Array.prototype.forEach.call(ROOT.querySelectorAll('.bar[data-k]'), function(b){
     b.onclick = function(){ var k = b.getAttribute('data-k'), v = b.getAttribute('data-v'); F.ms[k] = F.ms[k] || {}; F.ms[k][v] = 1; bangunPenapis(); run(); };
@@ -1932,8 +1948,7 @@ function muatTurun(blob, nama){ var a = document.createElement('a'); a.href = UR
     if (!ROOT) bina();
     HOST.style.display = 'block'; document.body.style.overflow = 'hidden';
     $('dWho').textContent = '\ud83d\udc64 ' + PETUGAS_NOW.nama;
-    if (TOKEN && DATA) return;
-    if (TOKEN) { muat(); return; }
+    if (TOKEN) { muat(); return; }   // sentiasa muat rekod terkini setiap kali dibuka
     $('kpis').innerHTML = '<div class="loading" style="grid-column:1/-1">Mengesahkan akses admin...</div>';
     jsonp({ mode:'adminlogin', ic:PETUGAS_NOW.ic }, function(r){
       if (!r || r._diag || !r.ok) { $('kpis').innerHTML = '<div class="loading" style="grid-column:1/-1;color:var(--danger)">' + esc((r && r.error) || 'Tiada sambungan ke server.') + '</div>'; return; }
@@ -1950,7 +1965,7 @@ function muatTurun(blob, nama){ var a = document.createElement('a'); a.href = UR
     togColPick:togColPick, exportCsv:exportCsv, exportXlsx:exportXlsx, msCari:msCari,
     page0:function(){ PAGE = 0; renderTable(); }, prev:function(){ PAGE--; renderTable(); }, next:function(){ PAGE++; renderTable(); },
     hari:function(d){ $('fK1').value = d; $('fK2').value = d; run(); },
-    setCols:function(w){ setCols(w ? DEF_COLS.slice() : KEYS.slice()); }, fmtIc:fmtIc, simpanEdit:simpanEdit, closeDet:function(){ $('mDet').classList.remove('open'); } };
+    setCols:function(w){ setCols(w ? DEF_COLS.slice() : KEYS.slice()); }, fmtIc:fmtIc, msAll:msAll, simpanEdit:simpanEdit, closeDet:function(){ $('mDet').classList.remove('open'); } };
 })();
 
 /* ======== REKOD SAYA (data terus dari Sheet) ======== */
