@@ -343,7 +343,7 @@ body.th-bsr { background: var(--stripes), var(--g-bsr); background-attachment: f
   <div class="hdr-logo" style="background:#fff;padding:3px"><img src="pkpj.png" alt="PKPJ" style="width:100%;height:100%;object-fit:contain" onerror="this.parentNode.textContent='PKJ'"></div>
   <div class="hdr-info">
     <div class="hdr-title">Sistem Kemasukan Data</div>
-    <div class="hdr-sub">Perumahan Kasih Johor</div>
+    <div class="hdr-sub">Perumahan Kasih Johor · <span id="appVersi" title="Versi sistem" style="opacity:.85;font-weight:600"></span></div>
   </div>
   <div class="hdr-right">
     <div class="step-dots">
@@ -2007,6 +2007,12 @@ function bukaRekodSaya(i){
   pilihRekod(0);
 }
 
+/* ======== VERSI SISTEM ======== */
+const APP_VERSI = 'FASA 12.1';          // versi borang (index.html)
+const APP_TARIKH = '11/12/2026';
+const BACKEND_MIN = 'FASA 12';          // versi Code.gs yang diperlukan
+(function(){ var e = document.getElementById('appVersi'); if (e) e.textContent = 'v' + APP_VERSI.replace('FASA ','') + ' (' + APP_TARIKH + ')'; })();
+
 /* ======== DIAGNOSIS SISTEM ======== */
 var DIAG_TXT = '';
 function openDiag(){ document.getElementById('modalDiag').classList.add('open'); jalanDiag(); }
@@ -2030,7 +2036,9 @@ function jalanDiag(){
     if (!r || r._diag || !r.langkah) {
       baris(false, 'Borang ⇄ Apps Script', (r && r.error) || 'Tiada balasan. Punca biasa: Deployment ID salah, deployment bukan "New version", akses bukan "Anyone", atau mode=diag tiada (kod lama).', ms);
     } else {
-      baris(true, 'Borang ⇄ Apps Script', 'Versi kod: ' + r.versi, ms);
+      baris(true, 'Borang ⇄ Apps Script', 'Versi kod server: ' + r.versi, ms);
+      var samaV = String(r.versi) === BACKEND_MIN;
+      baris(samaV, 'Versi sistem', 'Borang: ' + APP_VERSI + ' (' + APP_TARIKH + ') · Server: ' + r.versi + (samaV ? '' : ' — perlu ' + BACKEND_MIN + '. Deploy Code.gs terkini (New version).'));
       r.langkah.forEach(function(l){ baris(l.ok, l.nama, l.ok ? l.info : l.error, l.ms); });
       baris(true, 'Borang: indeks tempatan', 'Carian: ' + CARI.idx.length + ' · Duplikat: ' + (DUP.loaded ? 'dimuat' : 'belum') + ' · All Fasa: ' + XLIDX.n);
     }
