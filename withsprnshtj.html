@@ -2008,8 +2008,8 @@ function bukaRekodSaya(i){
 }
 
 /* ======== VERSI SISTEM ======== */
-const APP_VERSI = 'FASA 12.1';          // versi borang (index.html)
-const APP_TARIKH = '11/12/2026';
+const APP_VERSI = 'FASA 12.2';          // versi borang (index.html)
+const APP_TARIKH = '13/12/2026';
 const BACKEND_MIN = 'FASA 12';          // versi Code.gs yang diperlukan
 (function(){ var e = document.getElementById('appVersi'); if (e) e.textContent = 'v' + APP_VERSI.replace('FASA ','') + ' (' + APP_TARIKH + ')'; })();
 
@@ -2680,10 +2680,66 @@ function popupPerson(role, r){
     + '<div class="dm" style="margin-bottom:6px">Dimasukkan: <strong>' + esc(f.n||'-') + '</strong> · ' + esc(f.ic||'-') + '</div>';
   if (r.gs.status !== 'TIADA') body += '<div class="dup-src">&#128202; Dalam Google Sheet</div>' + dupResultHtml(r.gs);
   if (r.xl.status !== 'TIADA') body += '<div class="dup-src">&#128203; Dalam senarai All Fasa</div>' + dupResultHtml(r.xl);
-  openPopup(exact ? 'danger' : 'warn', title, body);
+
+  // PERMOHONAN LAIN: pemohon (IC sama) sudah ada rekod dalam Google Sheet bagi bantuan LAIN -> tarik butiran
+  var btns = null;
+  if (role === 'P' && ST.jenis && !EDIT.active) {
+    var hits = r.gs.exact.concat(r.gs.icOnly).filter(function(e){ return e.role === 'P' && e.row; });
+    var sama = hits.filter(function(e){ return String(e.jenis || e.sheet).toUpperCase() === ST.jenis; });
+    var lain = hits.filter(function(e){ return String(e.jenis || e.sheet).toUpperCase() !== ST.jenis; });
+    if (sama.length) body += '<p style="color:var(--danger);margin-top:8px"><strong>Pemohon sudah ada permohonan ' + esc(ST.jenis) + '.</strong> Ini permohonan yang SAMA — semak sebelum meneruskan.</p>';
+    if (lain.length) {
+      body += '<p style="margin-top:8px">&#128203; Jika pemohon turut memohon <strong>' + esc(ST.jenis) + '</strong> (bantuan lain), butiran peribadi boleh ditarik dari rekod sedia ada. Maklumat rumah, harga, tarikh &amp; catatan perlu diisi baharu.</p>';
+      btns = [{ label:'Tutup', cls:'btn-o' }].concat(lain.slice(0, 3).map(function(e){
+        return { label:'&#10003; Guna butiran dari ' + esc(e.sheet === e.jenis ? e.sheet : e.sheet + ' (' + e.jenis + ')'), cls:'btn-g', fn:function(){ tarikButiran(e); } };
+      }));
+    }
+  }
+  openPopup(exact ? 'danger' : 'warn', title, body, btns || undefined);
 }
+
+/* Tarik butiran PERIBADI pemohon dari rekod sedia ada (permohonan bantuan lain). Rekod baharu, bukan kemas kini. */
+function tarikButiran(e){
+  toast('Memuat butiran pemohon...');
+  jsonp({ mode:'getrec', sheet:e.sheet, id:'', row:e.row, ic:e.ic }, function(r){
+    if (!r || r._diag || !r.ok || !r.rec) { toast((r && r.error) || 'Gagal memuat butiran. Cuba lagi.'); return; }
+    var o = r.rec;
+    DUP_SENYAP = true;
+    try { isiButiran(o); } finally { DUP_SENYAP = false; }
+    liveDupSenyap();
+    vibrate([20,30,20]);
+    toast('✅ Butiran pemohon ditarik dari ' + e.sheet + '. Lengkapkan maklumat ' + ST.jenis + ' (rumah, harga, tarikh).');
+    setTimeout(function(){ var t = document.getElementById('fTaman'); if (t) { t.focus(); t.scrollIntoView({ behavior:'smooth', block:'center' }); } }, 300);
+  }, 20000);
+}
+function liveDupSenyap(){ DUP_SENYAP = true; try { liveDup('P'); liveDup('S'); } finally { DUP_SENYAP = false; } }
+function isiButiran(o){
+    function set(id, val){ var el = document.getElementById(id); if (el) el.value = val == null ? '' : String(val); }
+    function tiada(x){ return String(x || '').trim().toUpperCase() === 'TIADA'; }
+    set('fNama', String(o.nama || '').toUpperCase());
+    set('fIc', o.ic); formatIC(document.getElementById('fIc'), 'icHint');
+    tiadaSet('fNoTel', 'fTel', tiada(o.tel));   if (!tiada(o.tel))  { set('fTel', o.tel); formatTel(document.getElementById('fTel')); }
+    tiadaSet('fNoEmel', 'fEmel', tiada(o.emel)); if (!tiada(o.emel)) set('fEmel', o.emel);
+    set('fBangsa', String(o.bangsa || '').toUpperCase());
+    set('fDunPemohon', o.dunPemohon); set('fDaerahDunP', o.daerahDunP);
+    var sk = String(o.statusKahwin || '').toUpperCase(); if (!sk && (o.namaPsng || o.icPsng)) sk = 'BERKAHWIN';
+    set('fStatusKahwin', sk); statusKahwinChange();
+    if (sk === 'BERKAHWIN') {
+      tiadaSet('fNoTkhKahwin', 'fTkhKahwin', tiada(o.tkhKahwin));
+      if (o.tkhKahwin && !tiada(o.tkhKahwin)) set('fTkhKahwin', isoFromDisplay(o.tkhKahwin));
+      var icp = String(o.icPsng || ''), asing = !!icp && (/[A-Za-z]/.test(icp) || icp.replace(/\D/g,'').length !== 12);
+      document.getElementById('fPsngAsing').checked = asing; psngAsingChange(true);
+      set('fNamaPsng', String(o.namaPsng || '').toUpperCase()); set('fIcPsng', icp);
+      if (!asing && icp) formatIC(document.getElementById('fIcPsng'), 'icPsngHint');
+      set('fDunPsng', o.dunPsng); set('fDaerahDunS', o.daerahDunS);
+    }
+    kahwinWajib();
+}
+var DUP_SENYAP = false;   // true semasa tarik butiran -> tiada popup
 function liveDup(role){
   if (!DUP.loaded && !XLIDX.n) return;
+  if (DUP_SENYAP) { var ff = dupFields(role), rr = dupBoth(ff.n, icDigits(ff.ic) === 12 ? ff.ic : '', true); DUP.last[role] = rr; setDupHint(role, rr);
+    if (rr.status !== 'TIADA') DUP.shown[role] = rr.gs.status + '|' + rr.xl.status + '|' + normNama(ff.n) + '|' + normIc(ff.ic); return; }
   var f = dupFields(role);
   var icOk = icDigits(f.ic) === 12;
   if (!f.n && !icOk) { setDupHint(role, null); return; }
@@ -3288,10 +3344,15 @@ async function doSubmit(tidakLayak, force) {
   if (!force && (DUP.loaded || XLIDX.n)) {
     var rP = dupBoth(d.nama, d.ic, true);
     var rS = (d.namaPsng || d.icPsng) ? dupBoth(d.namaPsng, psngAsing() ? '' : d.icPsng, true) : null;
-    if (rP.status === 'EXACT' || (rS && rS.status === 'EXACT')) {
-      var body = '<p><strong style="color:var(--danger)">Rekod dengan Nama &amp; No. KP yang sama sudah wujud.</strong> Teruskan hanya jika pasti ini bukan permohonan berulang.</p>';
+    // Hanya halang jika permohonan SAMA (jenis bantuan sama). Bantuan lain dibenarkan.
+    function samaJ(x){ if (!x || x.status !== 'EXACT') return false;
+      var J = function(e){ return String(e.jenis || e.sheet).toUpperCase() === ST.jenis; };
+      x.gs.exact = x.gs.exact.filter(J); x.xl.exact = x.xl.exact.filter(J);
+      return !!(x.gs.exact.length || x.xl.exact.length); }
+    if (samaJ(rP) || samaJ(rS)) {
+      var body = '<p><strong style="color:var(--danger)">Nama &amp; No. KP ini sudah ada permohonan ' + esc(ST.jenis) + '.</strong> Teruskan hanya jika pasti ini bukan permohonan berulang.</p>';
       [['Pemohon', rP], ['Pasangan', rS]].forEach(function(p){
-        if (!p[1] || p[1].status !== 'EXACT') return;
+        if (!p[1] || !(p[1].gs.exact.length || p[1].xl.exact.length)) return;
         if (p[1].gs.exact.length) body += '<div class="dup-lbl">' + p[0] + ' · Google Sheet</div>' + dupItemsHtml(p[1].gs.exact, 'danger');
         if (p[1].xl.exact.length) body += '<div class="dup-lbl">' + p[0] + ' · All Fasa</div>' + dupItemsHtml(p[1].xl.exact, 'danger');
       });
