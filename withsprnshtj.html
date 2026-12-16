@@ -2008,9 +2008,9 @@ function bukaRekodSaya(i){
 }
 
 /* ======== VERSI SISTEM ======== */
-const APP_VERSI = 'FASA 12.5';          // versi borang (index.html)
+const APP_VERSI = 'FASA 12.6';          // versi borang (index.html)
 const APP_TARIKH = '16/12/2026';
-const BACKEND_MIN = 'FASA 12.1';          // versi Code.gs yang diperlukan
+const BACKEND_MIN = 'FASA 12.2';          // versi Code.gs yang diperlukan
 (function(){ var e = document.getElementById('appVersi'); if (e) e.textContent = 'v' + APP_VERSI.replace('FASA ','') + ' (' + APP_TARIKH + ')'; })();
 
 /* ======== DIAGNOSIS SISTEM ======== */
@@ -2067,7 +2067,7 @@ function loadAllFasa(force){
     var t = r.at ? new Date(r.at).toLocaleString('ms-MY') : '';
     info.innerHTML = '&#9889; <strong>' + XLIDX.n + '</strong> nama/IC dari All Fasa disemak secara langsung semasa key-in.' + (t ? ' <span style="color:var(--text3)">(data: ' + t + ')</span>' : '');
     document.getElementById('afSheets').innerHTML = (r.sheets || []).map(function(s){
-      return esc(s.name) + ': ' + s.n + (s.kolum ? '' : ' <span style="color:var(--danger)">(lajur Nama/KP tak dikesan)</span>');
+      return esc(s.name) + ': ' + s.n + (s.kolum ? '' : ' <span style="color:var(--danger)">(lajur Nama/KP tak dikesan)</span>') + (s.psng === 'tiada IC' ? ' <span style="color:var(--danger)">(IC pasangan tak dikesan)</span>' : '');
     }).join(' &middot; ');
   }, 60000);
 }
