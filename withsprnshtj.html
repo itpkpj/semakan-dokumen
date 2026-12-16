@@ -2008,7 +2008,7 @@ function bukaRekodSaya(i){
 }
 
 /* ======== VERSI SISTEM ======== */
-const APP_VERSI = 'FASA 12.6';          // versi borang (index.html)
+const APP_VERSI = 'FASA 12.7';          // versi borang (index.html)
 const APP_TARIKH = '16/12/2026';
 const BACKEND_MIN = 'FASA 12.2';          // versi Code.gs yang diperlukan
 (function(){ var e = document.getElementById('appVersi'); if (e) e.textContent = 'v' + APP_VERSI.replace('FASA ','') + ' (' + APP_TARIKH + ')'; })();
@@ -2703,6 +2703,19 @@ function popupPerson(role, r){
 /* ======== SEKATAN ALL FASA (sudah terima bantuan jenis sama) ======== */
 // Padanan ikut No. KP (12 digit) pemohon ATAU pasangan, dengan rekod All Fasa jenis sama.
 // Sheet "... TIDAK LAYAK" dalam All Fasa tidak menyekat (belum diputuskan).
+// Bila jenis bantuan ditukar selepas IC diisi -> semak sekatan semula
+(function(){
+  var asal = pickJenis;
+  pickJenis = function(j, el){
+    asal(j, el);
+    setTimeout(function(){
+      if (EDIT.active || DUP_SENYAP) return;
+      DUP.shown = {};
+      if (icDigits(v('fIc')) === 12) liveDup('P');
+      if (!psngAsing() && icDigits(v('fIcPsng')) === 12) liveDup('S');
+    }, 300);
+  };
+})();
 function allFasaSekat(icP, icS){
   if (!ST.jenis || !XLIDX || !XLIDX.byIc) return [];
   var out = [];
@@ -2797,6 +2810,12 @@ function liveDup(role){
   var r = dupBoth(f.n, icOk ? f.ic : '', true);
   DUP.last[role] = r;
   setDupHint(role, r);
+  // SEKATAN ALL FASA: papar terus sebaik IC lengkap (pemohon atau pasangan)
+  if (icOk && ST.jenis) {
+    var skt = allFasaSekat(role === 'P' ? f.ic : '', role === 'S' && !psngAsing() ? f.ic : '');
+    var kS = 'SEKAT|' + ST.jenis + '|' + normIc(f.ic);
+    if (skt.length) { if (DUP.shown[role] !== kS) { DUP.shown[role] = kS; popupSekatFasa(skt); } return; }
+  }
   if (r.status === 'TIADA') return;
   var key = r.gs.status + '|' + r.xl.status + '|' + normNama(f.n) + '|' + normIc(f.ic);
   if (DUP.shown[role] === key) return;   // elak popup berulang untuk nilai sama
