@@ -2008,9 +2008,9 @@ function bukaRekodSaya(i){
 }
 
 /* ======== VERSI SISTEM ======== */
-const APP_VERSI = 'FASA 12.2';          // versi borang (index.html)
-const APP_TARIKH = '13/12/2026';
-const BACKEND_MIN = 'FASA 12';          // versi Code.gs yang diperlukan
+const APP_VERSI = 'FASA 12.5';          // versi borang (index.html)
+const APP_TARIKH = '16/12/2026';
+const BACKEND_MIN = 'FASA 12.1';          // versi Code.gs yang diperlukan
 (function(){ var e = document.getElementById('appVersi'); if (e) e.textContent = 'v' + APP_VERSI.replace('FASA ','') + ' (' + APP_TARIKH + ')'; })();
 
 /* ======== DIAGNOSIS SISTEM ======== */
@@ -2687,15 +2687,54 @@ function popupPerson(role, r){
     var hits = r.gs.exact.concat(r.gs.icOnly).filter(function(e){ return e.role === 'P' && e.row; });
     var sama = hits.filter(function(e){ return String(e.jenis || e.sheet).toUpperCase() === ST.jenis; });
     var lain = hits.filter(function(e){ return String(e.jenis || e.sheet).toUpperCase() !== ST.jenis; });
+    var skt = allFasaSekat(v('fIc'), psngAsing() ? '' : v('fIcPsng'));
+    if (skt.length) body += '<p style="color:var(--danger);margin-top:8px"><strong>⛔ Telah menerima ' + esc(ST.jenis) + ' dalam ' + esc(skt[0].e.sheet) + '.</strong> Permohonan ini hanya boleh dihantar sebagai <strong>TIDAK LAYAK</strong> (isi sebab dalam Catatan).</p>';
     if (sama.length) body += '<p style="color:var(--danger);margin-top:8px"><strong>Pemohon sudah ada permohonan ' + esc(ST.jenis) + '.</strong> Ini permohonan yang SAMA — semak sebelum meneruskan.</p>';
     if (lain.length) {
-      body += '<p style="margin-top:8px">&#128203; Jika pemohon turut memohon <strong>' + esc(ST.jenis) + '</strong> (bantuan lain), butiran peribadi boleh ditarik dari rekod sedia ada. Maklumat rumah, harga, tarikh &amp; catatan perlu diisi baharu.</p>';
+      body += '<p style="margin-top:8px">&#128203; Jika pemohon turut memohon <strong>' + esc(ST.jenis) + '</strong> (bantuan lain), butiran peribadi boleh ditarik dari rekod sedia ada. Alamat harta turut ditarik; tarikh dokumen, tarikh kaunter &amp; catatan perlu diisi baharu. Petugas boleh ubah mana-mana maklumat selepas ditarik.</p>';
       btns = [{ label:'Tutup', cls:'btn-o' }].concat(lain.slice(0, 3).map(function(e){
         return { label:'&#10003; Guna butiran dari ' + esc(e.sheet === e.jenis ? e.sheet : e.sheet + ' (' + e.jenis + ')'), cls:'btn-g', fn:function(){ tarikButiran(e); } };
       }));
     }
   }
   openPopup(exact ? 'danger' : 'warn', title, body, btns || undefined);
+}
+
+/* ======== SEKATAN ALL FASA (sudah terima bantuan jenis sama) ======== */
+// Padanan ikut No. KP (12 digit) pemohon ATAU pasangan, dengan rekod All Fasa jenis sama.
+// Sheet "... TIDAK LAYAK" dalam All Fasa tidak menyekat (belum diputuskan).
+function allFasaSekat(icP, icS){
+  if (!ST.jenis || !XLIDX || !XLIDX.byIc) return [];
+  var out = [];
+  [['Pemohon', icP], ['Pasangan', icS]].forEach(function(x){
+    var ic = normIc(x[1]); if (ic.length !== 12) return;
+    (XLIDX.byIc[ic] || []).forEach(function(e){
+      if (String(e.jenis).toUpperCase() !== ST.jenis) return;
+      if (/TIDAK LAYAK/i.test(e.sheet)) return;
+      out.push({ siapa:x[0], ic:ic, e:e });
+    });
+  });
+  return out;
+}
+function popupSekatFasa(sekat){
+  var s0 = sekat[0];
+  var senarai = sekat.slice(0, 6).map(function(x){
+    return '<div class="dup-item danger"><div class="dn">' + esc(x.e.n || '(tiada nama)') + ' <span style="font-weight:400">(' + x.siapa + ')</span></div>'
+         + '<div class="dm">' + esc(fmtIcD(x.ic)) + ' · ' + esc(x.e.sheet) + (x.e.row ? ' · baris ' + x.e.row : '') + ' · sebagai ' + (x.e.role === 'P' ? 'Pemohon' : 'Pasangan') + '</div></div>';
+  }).join('');
+  var cadangan = 'TIDAK LAYAK: ' + s0.siapa.toLowerCase() + ' (' + fmtIcD(s0.ic) + ') telah menerima ' + ST.jenis + ' dalam ' + s0.e.sheet + '.';
+  openPopup('danger', '⛔ TELAH MENERIMA ' + esc(ST.jenis) + ' — TIDAK BOLEH DIMOHON SEMULA',
+    '<p>Rekod dalam <strong>All Fasa</strong> menunjukkan ' + (sekat.length > 1 ? 'pemohon / pasangan' : s0.siapa.toLowerCase()) + ' telah menerima <strong>' + esc(ST.jenis) + '</strong>. Bantuan yang sama hanya boleh dimohon <strong>sekali</strong>.</p>'
+    + senarai
+    + '<div style="background:#FEF3C7;border:1px solid #F59E0B;border-radius:8px;padding:8px 10px;margin-top:10px;font-size:13px">'
+    + '&#9888;&#65039; <strong>Peringatan petugas:</strong> Hantar sebagai <strong>TIDAK LAYAK</strong>. Tulis sebab tidak layak dalam <strong>Catatan</strong> dan pada <strong>dokumen permohonan</strong> untuk makluman.</div>',
+    [{ label:'Tutup', cls:'btn-o' },
+     { label:'Isi catatan &amp; teruskan Tidak Layak', cls:'btn-r', fn:function(){
+        var c = document.getElementById('fCatatan');
+        if (c.value.indexOf(cadangan) < 0) c.value = (c.value.trim() ? c.value.trim() + '\n' : '') + cadangan;
+        c.scrollIntoView({ behavior:'smooth', block:'center' }); c.focus();
+        toast('Semak catatan, kemudian tekan ✕ Tidak Layak. Catat juga pada dokumen permohonan.');
+     } }]);
 }
 
 /* Tarik butiran PERIBADI pemohon dari rekod sedia ada (permohonan bantuan lain). Rekod baharu, bukan kemas kini. */
@@ -2707,9 +2746,13 @@ function tarikButiran(e){
     DUP_SENYAP = true;
     try { isiButiran(o); } finally { DUP_SENYAP = false; }
     liveDupSenyap();
+    try { if (v('fTaman')) lokasiTaman(); } catch(err){}   // semak semula lokasi peta (GEO)
     vibrate([20,30,20]);
-    toast('✅ Butiran pemohon ditarik dari ' + e.sheet + '. Lengkapkan maklumat ' + ST.jenis + ' (rumah, harga, tarikh).');
-    setTimeout(function(){ var t = document.getElementById('fTaman'); if (t) { t.focus(); t.scrollIntoView({ behavior:'smooth', block:'center' }); } }, 300);
+    openPopup('warn', '&#9989; Butiran ditarik dari ' + esc(e.sheet),
+      '<p>Butiran pemohon, pasangan dan alamat harta telah diisi.</p>' +
+      '<p><strong>Sila semak &amp; ubah</strong> jika ada maklumat yang berubah, kemudian lengkapkan maklumat <strong>' + esc(ST.jenis) + '</strong>:</p>' +
+      '<ul style="margin:4px 0 0 18px;line-height:1.6"><li>' + (ST.jenis === 'BSR' ? 'Bayaran sewa, tarikh mula/tamat perjanjian' : (ST.jenis === 'BBR' ? 'Tarikh SPA' : 'Tarikh VP / carian pindah milik') + (v('fHarga') ? ' (harga telah ditarik — sahkan)' : ', harga rumah')) + '</li><li>Tarikh penerimaan kaunter</li><li>Catatan (jika ada)</li></ul>',
+      [{ label:'Ok, semak sekarang', cls:'btn-g', fn:function(){ var t = document.getElementById('fNama'); if (t) { t.scrollIntoView({ behavior:'smooth', block:'center' }); } } }]);
   }, 20000);
 }
 function liveDupSenyap(){ DUP_SENYAP = true; try { liveDup('P'); liveDup('S'); } finally { DUP_SENYAP = false; } }
@@ -2734,6 +2777,14 @@ function isiButiran(o){
       set('fDunPsng', o.dunPsng); set('fDaerahDunS', o.daerahDunS);
     }
     kahwinWajib();
+    // Maklumat harta / alamat rumah (petugas boleh ubah selepas ditarik)
+    set('fTaman', String(o.taman || '').toUpperCase());
+    set('fDaerah', String(o.daerah || '').toUpperCase());
+    set('fMukim', String(o.mukim || '').toUpperCase());
+    set('fDunTaman', String(o.dunTaman || '').toUpperCase());
+    // Harga hanya jika kedua-dua bukan BSR (harga rumah vs sewa bulanan berbeza makna)
+    var srcJ = String(o.jenis || o._sheet || '').toUpperCase();
+    if (o.harga && ST.jenis !== 'BSR' && srcJ !== 'BSR') set('fHarga', hargaFmt(o.harga));
 }
 var DUP_SENYAP = false;   // true semasa tarik butiran -> tiada popup
 function liveDup(role){
@@ -3308,6 +3359,14 @@ async function doSubmit(tidakLayak, force) {
   d.petugas = PETUGAS_NOW.nama;
 
   var tlk = (tidakLayak === 'TLK');   // Modul Tidak Lengkap
+  // (disemak DAHULU, sebelum medan wajib)
+  // SEKATAN ALL FASA: pemohon / pasangan sudah MENERIMA bantuan jenis sama dalam fasa terdahulu
+  // -> tidak boleh hantar sebagai Layak / Tidak Lengkap; mesti Tidak Layak dengan catatan.
+  if (!tidakLayak || tlk) {
+    var sekat = allFasaSekat(d.ic, psngAsing() ? '' : d.icPsng);
+    if (sekat.length) { popupSekatFasa(sekat); return; }
+  }
+
   if (tlk) {
     if (!d.nama)  { toast('Nama Penerima wajib diisi'); return; }
     if (!d.ic || icDigits(d.ic) !== 12) { toast('No. KP wajib lengkap 12 digit (untuk dikemas kini kemudian)'); return; }
