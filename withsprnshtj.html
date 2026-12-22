@@ -2016,7 +2016,7 @@ function bukaRekodSaya(i){
 }
 
 /* ======== VERSI SISTEM ======== */
-const APP_VERSI = 'FASA 12.9';          // versi borang (index.html)
+const APP_VERSI = 'FASA 12.10';          // versi borang (index.html)
 const APP_TARIKH = '22/12/2026';
 const BACKEND_MIN = 'FASA 12.3';          // versi Code.gs yang diperlukan
 (function(){ var e = document.getElementById('appVersi'); if (e) e.textContent = 'v' + APP_VERSI.replace('FASA ','') + ' (' + APP_TARIKH + ')'; })();
@@ -3256,7 +3256,9 @@ function sprApply(d){
   var neg = String(d.negeri || '').toUpperCase().replace(/^[\d\s.\-:]+/,'').replace(/\s+/g,' ').trim();
   var dm  = String(d.daerah || '').toUpperCase().replace(/^[\d\/\s.\-:]+/,'').replace(/\s+/g,' ').trim();
   var luarJohor = !!neg && neg.indexOf('JOHOR') < 0;
-  var daerahVal = dm ? (luarJohor ? dm + ' (' + neg + ')' : dm) : '';
+  // Johor: daerah diambil dari 10 daerah Johor ikut DUN (autoDaerahDun), BUKAN daerah mengundi SPR.
+  // Luar Johor sahaja: guna daerah mengundi SPR dalam format "DAERAH (NEGERI)".
+  var daerahVal = (dm && luarJohor) ? dm + ' (' + neg + ')' : '';
 
   function isi(guna){
     if (guna && namaSpr) { document.getElementById(m.nama).value = namaSpr; document.getElementById(m.tagN).textContent = 'SPR'; }
