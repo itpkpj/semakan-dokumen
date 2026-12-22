@@ -426,7 +426,7 @@ body.th-bsr { background: var(--stripes), var(--g-bsr); background-attachment: f
           <label class="fl">Kategori <span class="req">*</span></label>
           <select id="fKategori">
             <option value="">-- Pilih --</option>
-            <option>PEKERJA</option><option>PELAJAR</option>
+            <option>PEKERJA</option><option>PELAJAR</option><option>TIDAK BEKERJA</option><option value="LAIN-LAIN">LAIN-LAIN (nyatakan dalam Catatan)</option>
           </select>
         </div>
       </div>
@@ -2016,8 +2016,8 @@ function bukaRekodSaya(i){
 }
 
 /* ======== VERSI SISTEM ======== */
-const APP_VERSI = 'FASA 12.8';          // versi borang (index.html)
-const APP_TARIKH = '18/12/2026';
+const APP_VERSI = 'FASA 12.9';          // versi borang (index.html)
+const APP_TARIKH = '22/12/2026';
 const BACKEND_MIN = 'FASA 12.3';          // versi Code.gs yang diperlukan
 (function(){ var e = document.getElementById('appVersi'); if (e) e.textContent = 'v' + APP_VERSI.replace('FASA ','') + ' (' + APP_TARIKH + ')'; })();
 
@@ -3407,7 +3407,8 @@ async function doSubmit(tidakLayak, force) {
     if (icDigits(d.ic) !== 12) { toast('No. KP tidak lengkap — perlu 12 digit'); return; }
     if (!d.tel)    { toast('No. Telefon wajib diisi (atau tick Tiada nombor telefon)'); return; }
     if (!d.bangsa) { toast('Sila pilih Bangsa'); return; }
-    if (ST.jenis === 'BSR' && !d.kategori) { toast('Sila pilih Kategori (Pekerja / Pelajar)'); return; }
+    if (ST.jenis === 'BSR' && !d.kategori) { toast('Sila pilih Kategori'); return; }
+    if (ST.jenis === 'BSR' && d.kategori === 'LAIN-LAIN' && !d.catatan) { toast('Kategori Lain-lain: sila nyatakan kategori dalam Catatan'); document.getElementById('fCatatan').focus(); return; }
     if (!d.statusKahwin) { toast('Sila pilih Status Perkahwinan'); return; }
     if (!d.emel)   { toast('Emel wajib diisi (atau tick Tiada emel)'); return; }
     if (!d.harga)  { toast('Harga Rumah / Sewa wajib diisi'); return; }
