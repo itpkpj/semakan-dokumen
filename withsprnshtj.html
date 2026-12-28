@@ -2016,7 +2016,7 @@ function bukaRekodSaya(i){
 }
 
 /* ======== VERSI SISTEM ======== */
-const APP_VERSI = 'FASA 12.11';          // versi borang (index.html)
+const APP_VERSI = 'FASA 12.12';          // versi borang (index.html)
 const APP_TARIKH = '28/12/2026';
 const BACKEND_MIN = 'FASA 12.4';          // versi Code.gs yang diperlukan
 (function(){ var e = document.getElementById('appVersi'); if (e) e.textContent = 'v' + APP_VERSI.replace('FASA ','') + ' (' + APP_TARIKH + ')'; })();
@@ -2737,8 +2737,36 @@ function allFasaSekat(icP, icS){
   });
   return out;
 }
+// SEMUA rekod All Fasa bagi IC pemohon & pasangan (semua jenis, semua fasa, termasuk Tidak Layak)
+function allFasaSemua(icP, icS){
+  var out = [], seen = {};
+  [['Pemohon', icP], ['Pasangan', icS]].forEach(function(x){
+    var ic = normIc(x[1]); if (ic.length !== 12) return;
+    (XLIDX.byIc[ic] || []).forEach(function(e){
+      var k = e.sheet + '|' + e.row + '|' + e.role; if (seen[k]) return; seen[k] = 1;
+      out.push({ siapa:x[0], ic:ic, e:e });
+    });
+  });
+  function fn(s){ var m = String(s).match(/FASA\s+([\d.]+)/); return m ? parseFloat(m[1]) : 0; }
+  out.sort(function(a, b){ return fn(a.e.sheet) - fn(b.e.sheet) || String(a.e.sheet).localeCompare(String(b.e.sheet)); });
+  return out;
+}
 function popupSekatFasa(sekat){
   var s0 = sekat[0];
+  var semua = allFasaSemua(v('fIc'), psngAsing() ? '' : v('fIcPsng'));
+  if (!semua.length) semua = sekat;
+  var terima = semua.filter(function(x){ return !/TIDAK LAYAK/i.test(x.e.sheet); });
+  var tl = semua.length - terima.length;
+  var perJ = {}; terima.forEach(function(x){ var j = String(x.e.jenis).toUpperCase(); perJ[j] = (perJ[j] || 0) + 1; });
+  var ringkas = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">' +
+    ['BBR','BMR','BSR'].map(function(j){ var n = perJ[j] || 0; return '<span style="padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;' + (n ? 'background:#FDE2E2;color:#991B1B' : 'background:#F1F5F9;color:#64748B') + '">' + j + ': ' + n + '</span>'; }).join('') +
+    (tl ? '<span style="padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;background:#FEF3C7;color:#92400E">Tidak Layak: ' + tl + '</span>' : '') + '</div>';
+  var senaraiSemua = semua.map(function(x){
+    var tlk = /TIDAK LAYAK/i.test(x.e.sheet), sama = String(x.e.jenis).toUpperCase() === ST.jenis && !tlk;
+    return '<div class="dup-item ' + (sama ? 'danger' : (tlk ? '' : 'warn')) + '"><div class="dn">' + esc(x.e.sheet) + (sama ? ' <span style="color:#B91C1C">⛔ sama jenis</span>' : '') + '</div>'
+         + '<div class="dm">' + esc(x.e.n || '(tiada nama)') + ' · ' + esc(fmtIcD(x.ic)) + ' · baris ' + esc(String(x.e.row || '-')) + ' · ' + x.siapa.toLowerCase() + ' direkod sebagai ' + (x.e.role === 'P' ? 'Pemohon' : 'Pasangan') + '</div></div>';
+  }).join('');
+  var catatanSemua = semua.map(function(x){ return x.e.sheet + (x.e.role === 'S' ? ' (pasangan)' : ''); }).join(', ');
   var senarai = sekat.slice(0, 6).map(function(x){
     return '<div class="dup-item danger"><div class="dn">' + esc(x.e.n || '(tiada nama)') + ' <span style="font-weight:400">(' + x.siapa + ')</span></div>'
          + '<div class="dm">' + esc(fmtIcD(x.ic)) + ' · ' + esc(x.e.sheet) + (x.e.row ? ' · baris ' + x.e.row : '') + ' · sebagai ' + (x.e.role === 'P' ? 'Pemohon' : 'Pasangan') + '</div></div>';
@@ -2746,13 +2774,15 @@ function popupSekatFasa(sekat){
   var cadangan = 'TIDAK LAYAK: ' + s0.siapa.toLowerCase() + ' (' + fmtIcD(s0.ic) + ') telah menerima ' + ST.jenis + ' dalam ' + s0.e.sheet + '.';
   openPopup('danger', '⛔ TELAH MENERIMA ' + esc(ST.jenis) + ' — TIDAK BOLEH DIMOHON SEMULA',
     '<p>Rekod dalam <strong>All Fasa</strong> menunjukkan ' + (sekat.length > 1 ? 'pemohon / pasangan' : s0.siapa.toLowerCase()) + ' telah menerima <strong>' + esc(ST.jenis) + '</strong>. Bantuan yang sama hanya boleh dimohon <strong>sekali</strong>.</p>'
-    + senarai
+    + '<div class="dup-src" style="margin-top:10px">&#128203; Semua rekod All Fasa (' + semua.length + ')</div>' + ringkas
+    + '<div style="max-height:240px;overflow:auto">' + senaraiSemua + '</div>'
     + '<div style="background:#FEF3C7;border:1px solid #F59E0B;border-radius:8px;padding:8px 10px;margin-top:10px;font-size:13px">'
     + '&#9888;&#65039; <strong>Peringatan petugas:</strong> Hantar sebagai <strong>TIDAK LAYAK</strong>. Tulis sebab tidak layak dalam <strong>Catatan</strong> dan pada <strong>dokumen permohonan</strong> untuk makluman.</div>',
     [{ label:'Tutup', cls:'btn-o' },
      { label:'Isi catatan &amp; teruskan Tidak Layak', cls:'btn-r', fn:function(){
         var c = document.getElementById('fCatatan');
-        if (c.value.indexOf(cadangan) < 0) c.value = (c.value.trim() ? c.value.trim() + '\n' : '') + cadangan;
+        var tambah = cadangan + ' Rekod All Fasa: ' + catatanSemua + '.';
+        if (c.value.indexOf(cadangan) < 0) c.value = (c.value.trim() ? c.value.trim() + '\n' : '') + tambah;
         c.scrollIntoView({ behavior:'smooth', block:'center' }); c.focus();
         toast('Semak catatan, kemudian tekan ✕ Tidak Layak. Catat juga pada dokumen permohonan.');
      } }]);
